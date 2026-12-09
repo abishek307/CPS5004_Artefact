@@ -1,0 +1,291 @@
+
+--- 1. PRE-PROCESSING ---
+Raw rows: 4321  columns: 8 
+Period: 2023-01-01 to 2023-06-30 | hourly rows after regularising: 4321 
+      gap       grp   voltage intensity       sm1       sm2       sm3 
+        0         0         0         0         0         0         0 
+# A tibble: 4 x 4
+  variable     lower   upper n_outliers
+  <chr>        <dbl>   <dbl>      <int>
+1 gap         0.184    2.82          36
+2 grp         0.0212   0.577         34
+3 voltage   227.     253.            34
+4 intensity   0.578   11.5           30
+Daily rows: 181 
+
+--- 2. EDA ---
+# A tibble: 7 x 10
+  variable      n    mean    sd      min      q1  median      q3     max
+  <chr>     <int>   <dbl> <dbl>    <dbl>   <dbl>   <dbl>   <dbl>   <dbl>
+1 gap        4321   1.50  0.495   0.184    1.17    1.51    1.83    2.82 
+2 grp        4321   0.299 0.102   0.0212   0.230   0.298   0.369   0.577
+3 voltage    4321 240.    4.85  227.     237.    240.    243.    253.   
+4 intensity  4321   6.06  2.00    0.578    4.69    6.06    7.43   11.5  
+5 sm1        4321   0.988 0.988   0        0       1       2       7    
+6 sm2        4321   1.50  1.23    0        1       1       2       7    
+7 sm3        4321   1.98  1.41    0        1       2       3      10    
+  skewness
+     <dbl>
+1 -0.00199
+2  0.0244 
+3 -0.0210 
+4 -0.0148 
+5  1.02   
+6  0.795  
+7  0.737  
+             gap    grp voltage intensity    sm1    sm2    sm3
+gap        1.000 -0.009   0.018     0.001  0.030  0.026  0.020
+grp       -0.009  1.000  -0.013    -0.010  0.011  0.001  0.014
+voltage    0.018 -0.013   1.000     0.013  0.025 -0.006  0.012
+intensity  0.001 -0.010   0.013     1.000 -0.018 -0.001  0.008
+sm1        0.030  0.011   0.025    -0.018  1.000  0.015 -0.021
+sm2        0.026  0.001  -0.006    -0.001  0.015  1.000 -0.017
+sm3        0.020  0.014   0.012     0.008 -0.021 -0.017  1.000
+null device 
+          1 
+`geom_smooth()` using formula = 'y ~ x'
+`geom_smooth()` using formula = 'y ~ x'
+
+--- 3. REGRESSION & ANOVA ---
+# A tibble: 2 x 4
+  model              slope     p          r2
+  <chr>              <dbl> <dbl>       <dbl>
+1 gap ~ voltage   0.00179  0.250 0.000307   
+2 gap ~ intensity 0.000138 0.971 0.000000313
+
+Call:
+lm(formula = gap ~ grp + voltage + intensity + sm1 + sm2 + sm3, 
+    data = df)
+
+Residuals:
+     Min       1Q   Median       3Q      Max 
+-1.35395 -0.33717 -0.00241  0.32622  1.34114 
+
+Coefficients:
+             Estimate Std. Error t value Pr(>|t|)   
+(Intercept)  1.066140   0.374491   2.847  0.00444 **
+grp         -0.044815   0.074080  -0.605  0.54525   
+voltage      0.001692   0.001554   1.088  0.27645   
+intensity    0.000156   0.003763   0.041  0.96692   
+sm1          0.015016   0.007624   1.970  0.04896 * 
+sm2          0.010504   0.006137   1.712  0.08706 . 
+sm3          0.007183   0.005323   1.349  0.17729   
+---
+Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+
+Residual standard error: 0.4947 on 4314 degrees of freedom
+Multiple R-squared:  0.002357,	Adjusted R-squared:  0.0009694 
+F-statistic: 1.699 on 6 and 4314 DF,  p-value: 0.1171
+
+VIF:
+      grp   voltage intensity       sm1       sm2       sm3 
+ 1.000577  1.001171  1.000648  1.001737  1.000538  1.001136 
+Durbin-Watson:
+ lag Autocorrelation D-W Statistic p-value
+   1     -0.01370683      2.027367    0.38
+ Alternative hypothesis: rho != 0
+Breusch-Pagan style check (ncvTest):
+Non-constant Variance Score Test 
+Variance formula: ~ fitted.values 
+Chisquare = 1.734208, Df = 1, p = 0.18787
+# A tibble: 10 x 5
+   term           `Sum Sq`    Df `F value` `Pr(>F)`
+   <chr>             <dbl> <dbl>     <dbl>    <dbl>
+ 1 grp             0.0725      1    0.296    0.586 
+ 2 voltage         0.266       1    1.09     0.297 
+ 3 intensity       0.00355     1    0.0145   0.904 
+ 4 sm1             0.857       1    3.50     0.0614
+ 5 sm2             0.773       1    3.16     0.0755
+ 6 sm3             0.370       1    1.51     0.219 
+ 7 factor(hour)    4.39       23    0.779    0.761 
+ 8 is_weekend      0.0297      1    0.121    0.728 
+ 9 month_f         2.83        5    2.31     0.0416
+10 Residuals    1049.       4285   NA       NA     
+Extended model: R2 = 0.0092, adj R2 = 0.0011
+Full measured model: R2 =  0.0024  adj R2 =  0.001 
+null device 
+          1 
+# A tibble: 5 x 6
+  test                    df1   df2     F      p    eta_sq
+  <chr>                 <dbl> <dbl> <dbl>  <dbl>     <dbl>
+1 gap ~ season              2  4318 3.28  0.0376 0.00152  
+2 gap ~ weekday/weekend     1  4319 0.148 0.701  0.0000342
+3 gap ~ day of week         6  4314 0.899 0.495  0.00125  
+4 gap ~ month               5  4315 2.30  0.0423 0.00266  
+5 gap ~ hour of day        23  4297 0.804 0.730  0.00428  
+
+Levene tests (homogeneity of variance):
+Levene's Test for Homogeneity of Variance (center = median)
+        Df F value Pr(>F)
+group    2  0.4826 0.6172
+      4318               
+Levene's Test for Homogeneity of Variance (center = median)
+        Df F value Pr(>F)
+group    1  1.5351 0.2154
+      4319               
+
+Tukey HSD, season:
+  Tukey multiple comparisons of means
+    95% family-wise confidence level
+
+Fit: aov(formula = formula, data = data)
+
+$season
+                      diff         lwr          upr     p adj
+Spring-Winter -0.009462673 -0.04895157  0.030026229 0.8403853
+Summer-Winter -0.056914804 -0.11058261 -0.003246996 0.0345714
+Summer-Spring -0.047452131 -0.09784502  0.002940759 0.0699794
+
+
+Two-way ANOVA season x daytype (Type II):
+Anova Table (Type II tests)
+
+Response: gap
+                Sum Sq   Df F value  Pr(>F)  
+season            1.61    2  3.2891 0.03738 *
+daytype           0.04    1  0.1654 0.68428  
+season:daytype    0.08    2  0.1644 0.84841  
+Residuals      1056.70 4315                  
+---
+Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+
+Robustness (Kruskal-Wallis):
+
+	Kruskal-Wallis rank sum test
+
+data:  gap by season
+Kruskal-Wallis chi-squared = 5.1461, df = 2, p-value = 0.0763
+
+
+	Kruskal-Wallis rank sum test
+
+data:  gap by daytype
+Kruskal-Wallis chi-squared = 0.28278, df = 1, p-value = 0.5949
+
+
+Welch t-test weekday vs weekend:
+
+	Welch Two Sample t-test
+
+data:  gap by daytype
+t = 0.38092, df = 2200.1, p-value = 0.7033
+alternative hypothesis: true difference in means between group Weekday and group Weekend is not equal to 0
+95 percent confidence interval:
+ -0.02665470  0.03950583
+sample estimates:
+mean in group Weekday mean in group Weekend 
+             1.506347              1.499921 
+
+
+--- 4. ARIMA ---
+ndiffs: 0  nsdiffs: 0 
+Series: y_train 
+ARIMA(0,0,0) with non-zero mean 
+
+Coefficients:
+        mean
+      1.5130
+s.e.  0.0075
+
+sigma^2 = 0.008582:  log likelihood = 144.52
+AIC=-285.03   AICc=-284.95   BIC=-279.01
+
+Training set error measures:
+                       ME       RMSE        MAE       MPE     MAPE      MASE
+Training set 2.531328e-16 0.09233006 0.07245099 -0.380324 4.846416 0.6739857
+                   ACF1
+Training set 0.07180999
+
+	Box-Ljung test
+
+data:  residuals(fit_arima)
+X-squared = 24.364, df = 14, p-value = 0.04139
+
+
+	Ljung-Box test
+
+data:  Residuals from ARIMA(0,0,0) with non-zero mean
+Q* = 24.364, df = 14, p-value = 0.04139
+
+Model df: 0.   Total lags used: 14
+
+null device 
+          1 
+# A tibble: 5 x 4
+  model                                   RMSE    MAE     R2
+  <chr>                                  <dbl>  <dbl>  <dbl>
+1 ARIMA(0,0,0)                           0.119 0.0973 -0.218
+2 ARIMAX (daily GRP, voltage, intensity) 0.120 0.0995 -0.252
+3 Mean benchmark                         0.119 0.0973 -0.218
+4 Naive benchmark                        0.159 0.132  -1.19 
+5 Seasonal naive benchmark               0.127 0.0955 -0.389
+ARIMA model: ARIMA(0,0,0) with non-zero mean 
+Ljung-Box p: 0.04138645 
+                       ME       RMSE        MAE       MPE     MAPE      MASE
+Training set 2.531328e-16 0.09233006 0.07245099 -0.380324 4.846416 0.6739857
+                   ACF1
+Training set 0.07180999
+
+--- 5. MACHINE LEARNING ---
+Train: 3456  Test: 865 
+Best RF mtry: 2 
+# A tibble: 1 x 6
+  nrounds max_depth   eta  RMSE   MAE Rsquared
+    <dbl>     <dbl> <dbl> <dbl> <dbl>    <dbl>
+1      50         2  0.03 0.487 0.395 -0.00166
+High-consumption threshold (training median): 1.512 kW
+# A tibble: 4 x 13
+  model                        RMSE   MAE       R2 accuracy precision recall
+  <chr>                       <dbl> <dbl>    <dbl>    <dbl>     <dbl>  <dbl>
+1 Linear Regression           0.503 0.401 -0.00728    0.503     0.466  0.406
+2 Random Forest               0.513 0.410 -0.0497     0.483     0.446  0.419
+3 Gradient Boosting (XGBoost) 0.503 0.400 -0.00687    0.517     0.484  0.443
+4 Baseline (training mean)    0.503 0.400 -0.00658    0.469     0.469  1    
+     F1   AUC    TP    FP    FN    TN
+  <dbl> <dbl> <int> <int> <int> <int>
+1 0.434 0.494   165   189   241   270
+2 0.432 0.473   170   211   236   248
+3 0.463 0.495   180   192   226   267
+4 0.639 0.5     406   459     0     0
+Majority-class accuracy: 0.5306 
+                        model      RMSE     Rsquared       MAE
+1           Linear Regression 0.4891338  0.002124721 0.3968849
+2               Random Forest 0.5000672  0.003948982 0.4045025
+3 Gradient Boosting (XGBoost) 0.4873268 -0.001658648 0.3947491
+Best model by test RMSE: Gradient Boosting (XGBoost) 
+
+--- 6. VARIABLE IMPORTANCE ---
+# A tibble: 9 x 10
+  variable     lm_F   lm_p rf_importance xgb_gain rank_lm rank_rf rank_xgb
+  <chr>       <dbl>  <dbl>         <dbl>    <dbl>   <dbl>   <dbl>    <dbl>
+1 sm2        3.16   0.0755         3.08    0.106        3       1        5
+2 grp        0.296  0.586          2.40    0.132        6       2        4
+3 sm1        3.50   0.0614         1.09    0.0701       2       4        6
+4 month      2.31   0.0416         1.18    0.0335       1       3        8
+5 sm3        1.51   0.219          0.781   0.148        4       6        3
+6 voltage    1.09   0.297         -0.839   0.161        5       8        2
+7 intensity  0.0145 0.904         -0.210   0.298        9       7        1
+8 hour       0.779  0.761          0.891   0.0502       8       5        7
+9 is_weekend 0.121  0.728         -2.88    0            7       9        9
+  mean_rank n_sig_5pct
+      <dbl>      <int>
+1      3             0
+2      4             0
+3      4             0
+4      4             1
+5      4.33          0
+6      5             0
+7      5.67          0
+8      6.67          0
+9      8.33          0
+One-way ANOVA p-values (calendar):
+# A tibble: 5 x 4
+  test                      F      p    eta_sq
+  <chr>                 <dbl>  <dbl>     <dbl>
+1 gap ~ season          3.28  0.0376 0.00152  
+2 gap ~ weekday/weekend 0.148 0.701  0.0000342
+3 gap ~ day of week     0.899 0.495  0.00125  
+4 gap ~ month           2.30  0.0423 0.00266  
+5 gap ~ hour of day     0.804 0.730  0.00428  
+
+DONE. Tables in outputs/tables, figures in outputs/figures.
