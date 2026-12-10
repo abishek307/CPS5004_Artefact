@@ -1,23 +1,3 @@
-# =============================================================================
-# CPS5004 - Data Analysis | Assessment 2
-# Multivariate time series analysis of household electricity consumption
-# Author : <YOUR NAME / STUDENT ID>
-# Date   : December 2026
-#
-# HOW TO RUN
-#   1. Open this file in RStudio, set Session > Set Working Directory > To Source
-#      File Location.
-#   2. Put household_electricity_consumption.csv in the "data/" folder.
-#   3. Install the permitted packages once (if missing):
-#        install.packages(c("tidyverse","lubridate","forecast","caret",
-#                           "randomForest","xgboost","car","imputeTS"))
-#   4. Source the whole script. All tables go to outputs/tables, all figures to
-#      outputs/figures.
-#
-# Only the packages permitted in the brief are used (base R graphics/stats are
-# part of R itself and are not additional packages).
-# =============================================================================
-
 suppressPackageStartupMessages({
   library(tidyverse)
   library(lubridate)
@@ -30,7 +10,7 @@ suppressPackageStartupMessages({
   library(ggplot2)
 })
 
-set.seed(42)                       # reproducibility
+set.seed(42)
 dir.create("outputs/figures", recursive = TRUE, showWarnings = FALSE)
 dir.create("outputs/tables",  recursive = TRUE, showWarnings = FALSE)
 
@@ -43,9 +23,6 @@ save_fig <- function(p, name, w = 7, h = 4.8) {
 }
 theme_set(theme_minimal(base_size = 11))
 
-# =============================================================================
-# 1. DATA PRE-PROCESSING
-# =============================================================================
 DATA_FILE <- if (file.exists("data/household_electricity_consumption.csv")) {
   "data/household_electricity_consumption.csv"
 } else "household_electricity_consumption.csv"
@@ -59,8 +36,6 @@ raw <- read_csv(DATA_FILE, show_col_types = FALSE) %>%
 cat("\n--- 1. PRE-PROCESSING ---\n")
 cat("Raw rows:", nrow(raw), " columns:", ncol(raw), "\n")
 
-# 1a. timestamps (dd/mm/yyyy hh:mm) -> POSIXct, remove duplicates, enforce a
-#     regular hourly grid so that gaps become explicit NAs
 df <- raw %>%
   mutate(timestamp = dmy_hm(timestamp, tz = "UTC")) %>%
   filter(!is.na(timestamp)) %>%
@@ -72,7 +47,6 @@ df   <- grid %>% left_join(df, by = "timestamp")
 cat("Period:", format(min(df$timestamp)), "to", format(max(df$timestamp)),
     "| hourly rows after regularising:", nrow(df), "\n")
 
-# 1b. missing values: linear interpolation (imputeTS)
 num_vars <- c("gap", "grp", "voltage", "intensity", "sm1", "sm2", "sm3")
 na_before <- colSums(is.na(df[num_vars]))
 print(na_before)
@@ -82,8 +56,6 @@ df <- df %>% mutate(across(c(sm1, sm2, sm3), round))
 save_tbl(tibble(variable = names(na_before), missing_before = as.integer(na_before),
                 missing_after = colSums(is.na(df[num_vars]))), "01_missing_values")
 
-# 1c. outliers: Tukey fences (1.5 x IQR). Continuous variables are winsorised
-#     (capped); the three sub-meters are small bounded counts (0-10) and are kept.
 cont_vars <- c("gap", "grp", "voltage", "intensity")
 fences <- map_dfr(cont_vars, function(v) {
   q <- quantile(df[[v]], c(.25, .75)); i <- q[2] - q[1]
@@ -96,7 +68,6 @@ for (k in seq_len(nrow(fences))) {
   df[[v]] <- pmin(pmax(df[[v]], fences$lower[k]), fences$upper[k])
 }
 
-# 1d. calendar features and seasons
 df <- df %>% mutate(
   date       = as_date(timestamp),
   hour       = hour(timestamp),
@@ -111,17 +82,12 @@ df <- df %>% mutate(
                                 TRUE                        ~ "Summer"),
                       levels = c("Winter", "Spring", "Summer")))
 
-# 1e. aggregation to daily intervals (used for ARIMA); hourly data is kept for
-#     regression, ANOVA and machine learning
 daily <- df %>% group_by(date) %>%
   summarise(gap = mean(gap), grp = mean(grp), voltage = mean(voltage),
             intensity = mean(intensity), sm1 = sum(sm1), sm2 = sum(sm2),
             sm3 = sum(sm3), kwh = sum(gap), .groups = "drop")
 cat("Daily rows:", nrow(daily), "\n")
 
-# =============================================================================
-# 2. EXPLORATORY DATA ANALYSIS
-# =============================================================================
 cat("\n--- 2. EDA ---\n")
 skew <- function(x) mean((x - mean(x))^3) / sd(x)^3
 
@@ -138,7 +104,6 @@ print(desc, width = Inf); save_tbl(desc, "03_descriptive_statistics")
 cor_mat <- cor(df[num_vars]); print(round(cor_mat, 3))
 save_tbl(as_tibble(cor_mat, rownames = "variable"), "04_correlation_matrix")
 
-# Pairwise scatter plots (base graphics::pairs, lower panel shows correlation)
 png("outputs/figures/01_pairwise_scatter.png", width = 1400, height = 1400, res = 150)
 pairs(df[num_vars], gap = 0.3, cex.labels = 1.1,
       upper.panel = function(x, y, ...) points(x, y, pch = ".", col = rgb(0, 0, 0, .35)),
@@ -148,7 +113,6 @@ pairs(df[num_vars], gap = 0.3, cex.labels = 1.1,
       })
 dev.off()
 
-# Histogram of Global Active Power
 p_hist <- ggplot(df, aes(gap)) +
   geom_histogram(aes(y = after_stat(density)), bins = 40, fill = "#2b6cb0", colour = "white") +
   geom_density(colour = "#c53030", linewidth = 1) +
@@ -156,7 +120,6 @@ p_hist <- ggplot(df, aes(gap)) +
        x = "Global Active Power (kW)", y = "Density")
 save_fig(p_hist, "02_hist_global_active_power")
 
-# Scatter + regression lines
 scatter_lm <- function(xvar, xlab, name) {
   ct <- cor.test(df[[xvar]], df$gap)
   p <- ggplot(df, aes(.data[[xvar]], gap)) +
@@ -170,7 +133,6 @@ scatter_lm <- function(xvar, xlab, name) {
 scatter_lm("voltage",   "Voltage (V)",           "03_scatter_gap_voltage")
 scatter_lm("intensity", "Global Intensity (A)",  "04_scatter_gap_intensity")
 
-# Boxplot weekday vs weekend
 p_box <- ggplot(df, aes(daytype, gap, fill = daytype)) +
   geom_boxplot(outlier.alpha = .3, show.legend = FALSE) +
   stat_summary(fun = mean, geom = "point", shape = 23, size = 3, fill = "white") +
@@ -179,7 +141,6 @@ p_box <- ggplot(df, aes(daytype, gap, fill = daytype)) +
        y = "Global Active Power (kW)")
 save_fig(p_box, "05_boxplot_weekday_weekend")
 
-# Extra EDA: daily trend, average hourly profile, correlation heat-map
 p_daily <- ggplot(daily, aes(date, gap)) + geom_line(colour = "#2b6cb0") +
   geom_smooth(se = FALSE, colour = "#c53030", method = "loess", formula = y ~ x) +
   labs(title = "Daily mean Global Active Power", x = NULL, y = "kW")
@@ -198,12 +159,8 @@ p_heat <- as_tibble(cor_mat, rownames = "a") %>% pivot_longer(-a, names_to = "b"
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
 save_fig(p_heat, "08_correlation_heatmap", 6, 5)
 
-# =============================================================================
-# 3. REGRESSION AND ANOVA
-# =============================================================================
 cat("\n--- 3. REGRESSION & ANOVA ---\n")
 
-# 3a. simple regressions requested in the EDA
 m_volt <- lm(gap ~ voltage,   data = df)
 m_int  <- lm(gap ~ intensity, data = df)
 simple <- bind_rows(tibble(model = "gap ~ voltage",
@@ -214,7 +171,6 @@ simple <- bind_rows(tibble(model = "gap ~ voltage",
                       r2 = summary(m_int)$r.squared))
 print(simple); save_tbl(simple, "05_simple_regressions")
 
-# 3b. multiple regression with the measured electrical variables
 m_full <- lm(gap ~ grp + voltage + intensity + sm1 + sm2 + sm3, data = df)
 print(summary(m_full))
 cat("VIF:\n"); print(vif(m_full))
@@ -223,7 +179,6 @@ cat("Breusch-Pagan style check (ncvTest):\n"); print(ncvTest(m_full))
 save_tbl(as_tibble(summary(m_full)$coefficients, rownames = "term"), "06_lm_measured_coefficients")
 save_tbl(tibble(variable = names(vif(m_full)), vif = as.numeric(vif(m_full))), "07_vif")
 
-# 3c. extended regression adding calendar variables
 m_ext <- lm(gap ~ grp + voltage + intensity + sm1 + sm2 + sm3 +
               factor(hour) + is_weekend + month_f, data = df)
 an_ext <- as_tibble(Anova(m_ext, type = 2), rownames = "term")
@@ -236,7 +191,6 @@ cat("Full measured model: R2 = ", round(summary(m_full)$r.squared, 4),
 png("outputs/figures/09_lm_diagnostics.png", width = 1400, height = 1400, res = 150)
 par(mfrow = c(2, 2)); plot(m_full); dev.off()
 
-# 3d. ANOVA across time periods
 eta_sq <- function(a) { s <- summary(a)[[1]]; s[1, "Sum Sq"] / sum(s[, "Sum Sq"]) }
 anova_rows <- list()
 add_anova <- function(label, formula, data = df) {
@@ -265,9 +219,6 @@ cat("\nWelch t-test weekday vs weekend:\n"); print(t.test(gap ~ daytype, data = 
 save_tbl(df %>% group_by(season) %>% summarise(n = n(), mean = mean(gap), sd = sd(gap)), "11_means_by_season")
 save_tbl(df %>% group_by(daytype) %>% summarise(n = n(), mean = mean(gap), sd = sd(gap)), "12_means_by_daytype")
 
-# =============================================================================
-# 4. FORECASTING WITH ARIMA (daily mean Global Active Power, weekly seasonality)
-# =============================================================================
 cat("\n--- 4. ARIMA ---\n")
 metrics <- function(actual, pred) {
   e <- actual - pred
@@ -290,7 +241,6 @@ print(lb)
 png("outputs/figures/10_arima_residual_diagnostics.png", width = 1400, height = 1000, res = 150)
 checkresiduals(fit_arima); dev.off()
 
-# benchmarks and ARIMAX with daily means of the other electrical variables
 bench <- list(mean = meanf(y_train, h = n_test), naive = naive(y_train, h = n_test),
               snaive = snaive(y_train, h = n_test))
 xreg_all <- as.matrix(daily[c("grp", "voltage", "intensity")])
@@ -324,13 +274,10 @@ p_fc <- ggplot() +
   labs(title = "ARIMA forecast (blue) vs actual (red), daily mean kW", x = NULL, y = "kW")
 save_fig(p_fc, "11_arima_forecast")
 
-# =============================================================================
-# 5. MULTIVARIATE ML: LINEAR REGRESSION, RANDOM FOREST, GRADIENT BOOSTING
-# =============================================================================
 cat("\n--- 5. MACHINE LEARNING ---\n")
 ml <- df %>% transmute(gap, grp, voltage, intensity, sm1, sm2, sm3,
                        hour, is_weekend, month = month_num)
-n_tr <- floor(0.8 * nrow(ml))                 # chronological split (no leakage)
+n_tr <- floor(0.8 * nrow(ml))
 train <- ml[1:n_tr, ]; test <- ml[(n_tr + 1):nrow(ml), ]
 cat("Train:", nrow(train), " Test:", nrow(test), "\n")
 
@@ -341,9 +288,6 @@ fit_lm  <- train(gap ~ ., data = train, method = "lm", trControl = ctrl)
 fit_rf  <- train(gap ~ ., data = train, method = "rf", trControl = ctrl,
                  tuneGrid = data.frame(mtry = c(2, 4, 6)), ntree = 300, importance = TRUE)
 
-# Gradient boosting: xgboost is trained directly (caret's "xgbTree" wrapper is
-# broken with xgboost >= 2.1), but the same time-slice resampling from caret is
-# used to tune the hyper-parameters, so all three models are tuned consistently.
 feat_names <- setdiff(names(train), "gap")
 xgb_fit <- function(d, p, nrounds) {
   xgb.train(params = c(list(objective = "reg:squarederror", subsample = 0.8,
@@ -375,11 +319,9 @@ preds <- list("Linear Regression" = as.numeric(predict(fit_lm, newdata = test)),
               "Gradient Boosting (XGBoost)" = xgb_pred(fit_xgb, test))
 preds[["Baseline (training mean)"]] <- rep(mean(train$gap), nrow(test))
 
-# regression metrics on the hold-out test set
 reg_res <- imap_dfr(preds, ~ metrics(test$gap, .x) %>% mutate(model = .y)) %>%
   dplyr::select(model, RMSE, MAE, R2)
 
-# classification view: "High consumption" = above the TRAINING median
 thr <- median(train$gap); y_cls <- test$gap > thr
 cat("High-consumption threshold (training median):", round(thr, 3), "kW\n")
 auc_fun <- function(score, y) {
@@ -430,9 +372,6 @@ p_pa <- tibble(actual = test$gap, predicted = preds[[best_name]]) %>%
   labs(title = paste("Predicted vs actual:", best_name), x = "Predicted (kW)", y = "Actual (kW)")
 save_fig(p_pa, "13_predicted_vs_actual")
 
-# =============================================================================
-# 6. VARIABLE IMPORTANCE AND IMPACT (regression vs ANOVA vs ML)
-# =============================================================================
 cat("\n--- 6. VARIABLE IMPORTANCE ---\n")
 vars9 <- c("grp", "voltage", "intensity", "sm1", "sm2", "sm3", "hour", "is_weekend", "month")
 
@@ -452,7 +391,6 @@ imp <- tibble(variable = vars9, lm_F = lm_F, lm_p = lm_p,
          n_sig_5pct = as.integer(lm_p < .05)) %>% arrange(mean_rank)
 print(imp, width = Inf); save_tbl(imp, "17_variable_importance_comparison")
 
-# one-way ANOVA significance for the calendar variables
 cat("One-way ANOVA p-values (calendar):\n"); print(anova_tbl %>% dplyr::select(test, F, p, eta_sq))
 
 p_imp <- imp %>% mutate(rf = 100 * pmax(rf_importance, 0) / max(pmax(rf_importance, 0)),
